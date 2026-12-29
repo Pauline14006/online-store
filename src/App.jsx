@@ -15,6 +15,17 @@ export default function App() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [uploading, setUploading] = useState(false);
+  // Task E: search and filter
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
+  // Task D: hover animation
+  const [hoveredId, setHoveredId] = useState(null);
+  // Task F: category modal
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  // Task G: stock modal
+  const [stockProduct, setStockProduct] = useState(null);
+  const [stockAdj, setStockAdj] = useState("");
   // Sanitize: strip trailing slashes so we never build "//api/..."
   const apiUrl = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
   const fetchJson = async (path, opts) => {
@@ -151,6 +162,78 @@ export default function App() {
       setUploading(false);
     }
   };
+  // Calls the API and returns the server's own error message when it fails
+  const callApi = async (path, opts) => {
+    const res = await fetch(`${apiUrl}${path}`, opts);
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (e) {
+      /* no JSON body */
+    }
+    if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+    return data;
+  };
+
+  // Task E: filtering logic (search AND category)
+  const filteredProducts = products.filter((p) => {
+    const matchesSearch = p.name
+      .toLowerCase()
+      .includes(searchQuery.toLowerCase());
+    const matchesCategory =
+      !selectedCategory || String(p.category_id) === selectedCategory;
+    return matchesSearch && matchesCategory;
+  });
+
+  // Task F: add a category
+  const handleAddCategory = async () => {
+    if (!newCategoryName.trim()) return alert("Enter a category name.");
+    try {
+      await callApi("/api/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newCategoryName.trim() }),
+      });
+      setNewCategoryName("");
+      fetchCategories();
+      alert("Category added.");
+    } catch (err) {
+      alert("Failed: " + err.message);
+    }
+  };
+
+  // Task G: apply a stock adjustment
+  const handleApplyStock = async () => {
+    const adjustment = Number(stockAdj);
+    if (stockAdj === "" || Number.isNaN(adjustment) || adjustment === 0) {
+      return alert("Enter a number (for example 10 or -3).");
+    }
+    try {
+      await callApi(`/api/products/${stockProduct.id}/stock`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adjustment }),
+      });
+      setStockProduct(null);
+      setStockAdj("");
+      fetchProducts();
+    } catch (err) {
+      alert("Failed: " + err.message);
+    }
+  };
+
+  // Task H: delete a product (with confirmation)
+  const handleDelete = async (product) => {
+    if (!window.confirm(`Are you sure you want to delete "${product.name}"?`))
+      return;
+    try {
+      await callApi(`/api/products/${product.id}`, { method: "DELETE" });
+      fetchProducts();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   const totalItems = cart.reduce((sum, item) => sum + item.cartQuantity, 0);
   return (
     <div style={styles.app}>
@@ -162,11 +245,76 @@ export default function App() {
           <button style={styles.adminBtn} onClick={openAdd}>
             Add Product
           </button>
+          <button
+            style={styles.adminBtn}
+            onClick={() => setShowCategoryModal(true)}
+          >
+            Manage Categories
+          </button>
         </div>
       </header>
+      <div
+        style={{
+          display: "flex",
+          gap: "1rem",
+          padding: "1rem 2rem 0",
+          maxWidth: "1200px",
+          margin: "0 auto",
+        }}
+      >
+        <input
+          type="text"
+          placeholder="Search products..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={{
+            flex: 1,
+            padding: "0.8rem",
+            borderRadius: "2rem",
+            border: "1px solid #ddd",
+          }}
+        />
+        <select
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+          style={{
+            padding: "0.8rem",
+            borderRadius: "2rem",
+            border: "1px solid #ddd",
+          }}
+        >
+          <option value="">All Categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
       <main style={styles.grid}>
-        {products.map((p) => (
-          <div key={p.id} style={styles.card}>
+        {filteredProducts.length === 0 && (
+          <p
+            style={{
+              gridColumn: "1 / -1",
+              textAlign: "center",
+              color: "#888",
+              padding: "2rem",
+            }}
+          >
+            No products found.
+          </p>
+        )}
+        {filteredProducts.map((p) => (
+          <div
+            key={p.id}
+            style={{
+              ...styles.card,
+              transform: hoveredId === p.id ? "scale(1.05)" : "scale(1)",
+              transition: "transform 0.2s ease",
+            }}
+            onMouseEnter={() => setHoveredId(p.id)}
+            onMouseLeave={() => setHoveredId(null)}
+          >
             <img src={p.image_url} alt={p.name} style={styles.image} />
             <span style={styles.category}>{p.category || "Uncategorized"}</span>
             <h3 style={styles.productName}>{p.name}</h3>
@@ -178,6 +326,21 @@ export default function App() {
             <button style={styles.editBtn} onClick={() => openEdit(p)}>
               Edit
             </button>
+            <button
+              style={styles.stockBtn}
+              onClick={() => {
+                setStockProduct(p);
+                setStockAdj("");
+              }}
+            >
+              Stock
+            </button>
+            <button style={styles.deleteBtn} onClick={() => handleDelete(p)}>
+              Delete
+            </button>
+            <span style={styles.idBadge}>
+              id: {p.id} | category_id: {p.category_id ?? "none"}
+            </span>
           </div>
         ))}
       </main>
@@ -191,6 +354,72 @@ export default function App() {
           <button style={styles.checkoutBtn} onClick={handleCheckout}>
             Checkout
           </button>
+        </div>
+      )}
+      {showCategoryModal && (
+        <div style={styles.modalBg} onClick={() => setShowCategoryModal(false)}>
+          <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginTop: 0 }}>Manage Categories</h2>
+            <input
+              style={styles.input}
+              placeholder="New category name"
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+            />
+            <button
+              style={{ ...styles.saveBtn, marginTop: "0.6rem", width: "100%" }}
+              onClick={handleAddCategory}
+            >
+              Add Category
+            </button>
+            <h3 style={{ marginTop: "1.2rem" }}>Existing Categories</h3>
+            <ul>
+              {categories.map((c) => (
+                <li key={c.id}>
+                  {c.name} (ID: {c.id})
+                </li>
+              ))}
+            </ul>
+            <button
+              style={styles.cancelBtn}
+              onClick={() => setShowCategoryModal(false)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+      {stockProduct && (
+        <div style={styles.modalBg} onClick={() => setStockProduct(null)}>
+          <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginTop: 0 }}>Adjust Stock</h2>
+            <p>
+              <strong>{stockProduct.name}</strong>
+              <br />
+              Current stock: {stockProduct.quantity}
+            </p>
+            <label style={styles.label}>
+              Adjustment (use a negative number to remove stock)
+            </label>
+            <input
+              style={styles.input}
+              type="number"
+              placeholder="e.g. 10 or -3"
+              value={stockAdj}
+              onChange={(e) => setStockAdj(e.target.value)}
+            />
+            <div style={{ display: "flex", gap: "0.6rem", marginTop: "1rem" }}>
+              <button style={styles.saveBtn} onClick={handleApplyStock}>
+                Apply
+              </button>
+              <button
+                style={styles.cancelBtn}
+                onClick={() => setStockProduct(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       )}
       {showForm && (
@@ -293,7 +522,7 @@ const styles = {
     paddingBottom: "6rem",
   },
   header: {
-    background: "linear-gradient(90deg, #ff6b6b, #feca57, #48dbfb)",
+    background: "linear-gradient(90deg, #8e2de2, #f953c6)",
     padding: "2rem",
     textAlign: "center",
     color: "#fff",
@@ -301,6 +530,32 @@ const styles = {
     boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
   },
   logo: { fontSize: "2.5rem", margin: 0 },
+  stockBtn: {
+    padding: "0.4rem 1rem",
+    border: "none",
+    borderRadius: "2rem",
+    background: "#0abde3",
+    color: "#fff",
+    fontWeight: "bold",
+    cursor: "pointer",
+  },
+  deleteBtn: {
+    padding: "0.4rem 1rem",
+    border: "none",
+    borderRadius: "2rem",
+    background: "#ee5253",
+    color: "#fff",
+    fontWeight: "bold",
+    cursor: "pointer",
+  },
+  idBadge: {
+    marginTop: "0.4rem",
+    fontSize: "0.7rem",
+    background: "#f1f2f6",
+    color: "#555",
+    padding: "0.2rem 0.6rem",
+    borderRadius: "1rem",
+  },
   tagline: { margin: "0.5rem 0 0", fontSize: "1.1rem", opacity: 0.9 },
   headerBar: {
     display: "flex",
